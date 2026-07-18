@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -64,7 +65,7 @@ func TestManifestCommandPreservesExistingOutputOnFailure(t *testing.T) {
 	}
 }
 
-func TestManifestCommandAtomicallyReplacesOutputWithMode0644(t *testing.T) {
+func TestManifestCommandAtomicallyReplacesOutput(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "manifest.json")
 	if err := os.WriteFile(output, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
@@ -84,7 +85,7 @@ func TestManifestCommandAtomicallyReplacesOutputWithMode0644(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != 0o644 {
+	if got := info.Mode().Perm(); runtime.GOOS != "windows" && got != 0o644 {
 		t.Fatalf("output mode = %04o, want 0644", got)
 	}
 	matches, err := filepath.Glob(filepath.Join(filepath.Dir(output), ".manifest.json.tmp-*"))
