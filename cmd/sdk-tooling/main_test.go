@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,50 @@ func TestManifestCommandAtomicallyReplacesOutputWithMode0644(t *testing.T) {
 	}
 }
 
+func TestWriteAtomicPreservesDestinationWhenRenameFails(t *testing.T) {
+	directory := t.TempDir()
+	destination := filepath.Join(directory, "manifest.json")
+	want := []byte("existing manifest\n")
+	if err := os.WriteFile(destination, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	renameFailure := errors.New("injected rename failure")
+	renameCalled := false
+	err := writeAtomicWithRename(destination, []byte("replacement manifest\n"), func(source, target string) error {
+		renameCalled = true
+		if target != destination {
+			t.Errorf("rename target = %q, want %q", target, destination)
+		}
+		if got, readErr := os.ReadFile(source); readErr != nil {
+			t.Errorf("read temporary source: %v", readErr)
+		} else if string(got) != "replacement manifest\n" {
+			t.Errorf("temporary source = %q, want replacement bytes", got)
+		}
+		return renameFailure
+	})
+	if !errors.Is(err, renameFailure) {
+		t.Fatalf("writeAtomicWithRename error = %v, want injected rename failure", err)
+	}
+	if !renameCalled {
+		t.Fatal("writeAtomicWithRename did not reach rename after creating the temporary file")
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("existing destination changed: got %q, want %q", got, want)
+	}
+	matches, err := filepath.Glob(filepath.Join(directory, ".manifest.json.tmp-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary files remain after rename failure: %v", matches)
+	}
+}
+
 func TestVerifyCommandAcceptsGeneratedManifest(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "manifest.json")
 	contract := filepath.Join("..", "..", "testdata", "minimal-openapi.json")
@@ -175,5 +220,71 @@ func TestVerifyCommandClassifiesDriftAsExitOne(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "contract SHA-256 mismatch") {
 		t.Fatalf("verify stderr = %q, want contract SHA-256 mismatch", stderr.String())
+	}
+}
+
+func TestVerifyCommandRejectsUnknownTopLevelManifestField(t *testing.T) {
+	contract, storedManifest, encoded := generatedManifest(t)
+	encoded = bytes.Replace(encoded, []byte("{\n"), []byte("{\n  \"unexpected\": true,\n"), 1)
+	if err := os.WriteFile(storedManifest, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertVerifyFailure(t, contract, storedManifest, "unknown field \"unexpected\"")
+}
+
+func TestVerifyCommandRejectsUnknownNestedOperationField(t *testing.T) {
+	contract, storedManifest, encoded := generatedManifest(t)
+	needle := []byte("    {\n      \"operation_id\"")
+	replacement := []byte("    {\n      \"unexpected\": true,\n      \"operation_id\"")
+	if !bytes.Contains(encoded, needle) {
+		t.Fatal("generated manifest did not contain an operation object")
+	}
+	encoded = bytes.Replace(encoded, needle, replacement, 1)
+	if err := os.WriteFile(storedManifest, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertVerifyFailure(t, contract, storedManifest, "unknown field \"unexpected\"")
+}
+
+func TestVerifyCommandRejectsSecondJSONValue(t *testing.T) {
+	contract, storedManifest, encoded := generatedManifest(t)
+	encoded = append(encoded, []byte("{}\n")...)
+	if err := os.WriteFile(storedManifest, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertVerifyFailure(t, contract, storedManifest, "decode manifest")
+}
+
+func generatedManifest(t *testing.T) (string, string, []byte) {
+	t.Helper()
+	contract := filepath.Join("..", "..", "testdata", "minimal-openapi.json")
+	storedManifest := filepath.Join(t.TempDir(), "manifest.json")
+	var stdout, stderr bytes.Buffer
+	if exitCode := run([]string{
+		"manifest", "--contract", contract, "--output", storedManifest,
+	}, &stdout, &stderr); exitCode != 0 {
+		t.Fatalf("manifest exit code = %d, stderr = %q", exitCode, stderr.String())
+	}
+	encoded, err := os.ReadFile(storedManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contract, storedManifest, encoded
+}
+
+func assertVerifyFailure(t *testing.T, contract, storedManifest, message string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	exitCode := run([]string{
+		"verify", "--contract", contract, "--manifest", storedManifest,
+	}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("verify exit code = %d, want contract/drift failure 1; stderr = %q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), message) {
+		t.Fatalf("verify stderr = %q, want %q", stderr.String(), message)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -104,8 +105,8 @@ func runVerify(args []string, _ io.Writer, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "read manifest: %v\n", err)
 		return validationFailure
 	}
-	var actual manifest.Manifest
-	if err := json.Unmarshal(encoded, &actual); err != nil {
+	actual, err := decodeManifest(encoded)
+	if err != nil {
 		fmt.Fprintf(stderr, "decode manifest: %v\n", err)
 		return validationFailure
 	}
@@ -117,7 +118,31 @@ func runVerify(args []string, _ io.Writer, stderr io.Writer) int {
 	return 0
 }
 
+func decodeManifest(encoded []byte) (manifest.Manifest, error) {
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.DisallowUnknownFields()
+
+	var value manifest.Manifest
+	if err := decoder.Decode(&value); err != nil {
+		return manifest.Manifest{}, err
+	}
+
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return manifest.Manifest{}, fmt.Errorf("manifest must contain exactly one JSON value")
+		}
+		return manifest.Manifest{}, fmt.Errorf("invalid trailing data: %w", err)
+	}
+
+	return value, nil
+}
+
 func writeAtomic(path string, data []byte) error {
+	return writeAtomicWithRename(path, data, os.Rename)
+}
+
+func writeAtomicWithRename(path string, data []byte, rename func(string, string) error) error {
 	directory := filepath.Dir(path)
 	temporary, err := os.CreateTemp(directory, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -141,7 +166,7 @@ func writeAtomic(path string, data []byte) error {
 	if err := temporary.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(temporaryPath, path); err != nil {
+	if err := rename(temporaryPath, path); err != nil {
 		return err
 	}
 
