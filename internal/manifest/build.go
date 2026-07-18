@@ -90,7 +90,7 @@ func buildOperation(document openapi.Document, method, path string, raw json.Raw
 		Path:                path,
 		Tag:                 source.Tags[0],
 		Authenticated:       hasBearerAuthentication(source.Security),
-		Scopes:              append([]string{}, source.RequiredScopes...),
+		Scopes:              sortedUnique(source.RequiredScopes),
 		RequestContentTypes: make([]string, 0),
 		ResponseStatuses:    sortedKeys(source.Responses),
 		Capabilities:        make([]string, 0),
@@ -99,7 +99,6 @@ func buildOperation(document openapi.Document, method, path string, raw json.Raw
 	if source.RequestBody != nil {
 		result.RequestContentTypes = sortedKeys(source.RequestBody.Content)
 	}
-	sort.Strings(result.Scopes)
 
 	capabilities, err := operationCapabilities(document, source, result.Authenticated)
 	if err != nil {
@@ -144,8 +143,7 @@ func operationCapabilities(document openapi.Document, operation openapi.Operatio
 		capabilities = append(capabilities, "async_job")
 	}
 
-	sort.Strings(capabilities)
-	return capabilities, nil
+	return sortedUnique(capabilities), nil
 }
 
 func hasBearerAuthentication(security []map[string][]string) bool {
@@ -184,6 +182,12 @@ func appendUnique(values []string, value string) []string {
 		return values
 	}
 	return append(values, value)
+}
+
+func sortedUnique(values []string) []string {
+	result := append([]string{}, values...)
+	sort.Strings(result)
+	return slices.Compact(result)
 }
 
 func sortedKeys[V any](values map[string]V) []string {

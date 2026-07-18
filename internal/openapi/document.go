@@ -74,6 +74,10 @@ func Load(path string) (Document, []byte, error) {
 }
 
 func (d Document) ResolveParameter(parameter Parameter) (Parameter, error) {
+	return d.resolveParameter(parameter, make(map[string]struct{}))
+}
+
+func (d Document) resolveParameter(parameter Parameter, visited map[string]struct{}) (Parameter, error) {
 	if parameter.Ref == "" {
 		return parameter, nil
 	}
@@ -86,11 +90,15 @@ func (d Document) ResolveParameter(parameter Parameter) (Parameter, error) {
 	if name == "" || strings.Contains(name, "/") {
 		return Parameter{}, fmt.Errorf("unsupported parameter reference %q", parameter.Ref)
 	}
+	if _, seen := visited[parameter.Ref]; seen {
+		return Parameter{}, fmt.Errorf("cyclic parameter reference %q", parameter.Ref)
+	}
+	visited[parameter.Ref] = struct{}{}
 
 	resolved, ok := d.Components.Parameters[name]
 	if !ok {
 		return Parameter{}, fmt.Errorf("parameter reference %q does not exist", parameter.Ref)
 	}
 
-	return resolved, nil
+	return d.resolveParameter(resolved, visited)
 }
