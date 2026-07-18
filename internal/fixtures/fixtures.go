@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -41,7 +41,16 @@ type Entry struct {
 }
 
 func BuildIndex(directory string) (Index, error) {
-	directoryEntries, err := os.ReadDir(directory)
+	secure, err := openSecureDirectory(directory)
+	if err != nil {
+		return Index{}, fmt.Errorf("open fixture directory: %w", err)
+	}
+	defer secure.Close()
+	return buildIndex(secure)
+}
+
+func buildIndex(directory *secureDirectory) (Index, error) {
+	directoryEntries, err := directory.entries()
 	if err != nil {
 		return Index{}, fmt.Errorf("read fixture directory: %w", err)
 	}
@@ -49,16 +58,30 @@ func BuildIndex(directory string) (Index, error) {
 	index := Index{SchemaVersion: indexSchemaVersion, Files: make([]Entry, 0)}
 	for _, directoryEntry := range directoryEntries {
 		name := directoryEntry.Name()
-		if directoryEntry.Type()&os.ModeSymlink != 0 {
-			return Index{}, fmt.Errorf("fixture %q must not be a symlink", name)
+		file, info, err := directory.openFile(name)
+		if err != nil {
+			return Index{}, fmt.Errorf("securely open fixture %q: %w", name, err)
 		}
-		if directoryEntry.IsDir() || name == "index.json" || filepath.Ext(name) != ".json" {
+		if info.IsDir() {
+			file.Close()
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			file.Close()
+			return Index{}, fmt.Errorf("fixture %q must be a regular file", name)
+		}
+		if name == "index.json" || filepath.Ext(name) != ".json" {
+			file.Close()
 			continue
 		}
 
-		encoded, err := readBounded(filepath.Join(directory, name))
+		encoded, err := readBoundedFile(file, info)
+		closeErr := file.Close()
 		if err != nil {
 			return Index{}, fmt.Errorf("read fixture %q: %w", name, err)
+		}
+		if closeErr != nil {
+			return Index{}, fmt.Errorf("close fixture %q: %w", name, closeErr)
 		}
 		value, err := decodeJSON(encoded)
 		if err != nil {
@@ -88,7 +111,13 @@ func BuildIndex(directory string) (Index, error) {
 }
 
 func Verify(directory string) error {
-	expected, err := BuildIndex(directory)
+	secure, err := openSecureDirectory(directory)
+	if err != nil {
+		return fmt.Errorf("open fixture directory: %w", err)
+	}
+	defer secure.Close()
+
+	expected, err := buildIndex(secure)
 	if err != nil {
 		return err
 	}
@@ -97,15 +126,7 @@ func Verify(directory string) error {
 		return err
 	}
 
-	indexPath := filepath.Join(directory, "index.json")
-	info, err := os.Lstat(indexPath)
-	if err != nil {
-		return fmt.Errorf("inspect fixture index: %w", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("fixture index must not be a symlink")
-	}
-	actualBytes, err := readBounded(indexPath)
+	actualBytes, _, err := secure.readFile("index.json")
 	if err != nil {
 		return fmt.Errorf("read fixture index: %w", err)
 	}
@@ -124,24 +145,14 @@ func Marshal(index Index) ([]byte, error) {
 	return append(encoded, '\n'), nil
 }
 
-func readBounded(path string) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	encoded, err := io.ReadAll(io.LimitReader(file, maxFixtureBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(encoded) > maxFixtureBytes {
-		return nil, fmt.Errorf("file exceeds 1 MiB")
-	}
-	return encoded, nil
-}
-
 func decodeJSON(encoded []byte) (any, error) {
+	if !utf8.Valid(encoded) {
+		return nil, fmt.Errorf("invalid UTF-8")
+	}
+	if err := rejectDuplicateObjectMembers(encoded); err != nil {
+		return nil, err
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.UseNumber()
 	var value any
@@ -156,6 +167,58 @@ func decodeJSON(encoded []byte) (any, error) {
 		return nil, fmt.Errorf("invalid trailing data: %w", err)
 	}
 	return value, nil
+}
+
+func rejectDuplicateObjectMembers(encoded []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	return consumeJSONValue(decoder)
+}
+
+func consumeJSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return fmt.Errorf("invalid JSON: %w", err)
+	}
+	delimiter, compound := token.(json.Delim)
+	if !compound {
+		return nil
+	}
+
+	switch delimiter {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return fmt.Errorf("invalid JSON: %w", err)
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return fmt.Errorf("invalid JSON: object member name is not a string")
+			}
+			if _, duplicate := seen[key]; duplicate {
+				return fmt.Errorf("duplicate object member %q", key)
+			}
+			seen[key] = struct{}{}
+			if err := consumeJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+	case '[':
+		for decoder.More() {
+			if err := consumeJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+	default:
+		return fmt.Errorf("invalid JSON: unexpected delimiter %q", delimiter)
+	}
+
+	if _, err := decoder.Token(); err != nil {
+		return fmt.Errorf("invalid JSON: %w", err)
+	}
+	return nil
 }
 
 func validateKeys(fixtureName string, value any) error {

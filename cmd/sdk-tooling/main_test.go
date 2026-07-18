@@ -198,22 +198,43 @@ func TestFixturesCommandWritesIndexWithoutChangingSourceFixtures(t *testing.T) {
 	directory := copyFixtureDirectory(t)
 	before := readFixtureFiles(t, directory)
 	var stdout, stderr bytes.Buffer
+	generatedIndexes := make([][]byte, 0, 2)
 
-	exitCode := run([]string{"fixtures", "--directory", directory}, &stdout, &stderr)
-	if exitCode != 0 {
-		t.Fatalf("fixtures exit code = %d, stderr = %q", exitCode, stderr.String())
-	}
-	if err := fixtures.Verify(directory); err != nil {
-		t.Fatalf("Verify generated fixture index: %v", err)
-	}
-	after := readFixtureFiles(t, directory)
-	if len(after) != len(before) {
-		t.Fatalf("fixture count changed: got %d, want %d", len(after), len(before))
-	}
-	for name, want := range before {
-		if got := after[name]; !bytes.Equal(got, want) {
-			t.Fatalf("fixture %q changed: got %q, want %q", name, got, want)
+	for generation := 1; generation <= 2; generation++ {
+		stdout.Reset()
+		stderr.Reset()
+		exitCode := run([]string{"fixtures", "--directory", directory}, &stdout, &stderr)
+		if exitCode != 0 {
+			t.Fatalf("fixtures generation %d exit code = %d, stderr = %q", generation, exitCode, stderr.String())
 		}
+		if err := fixtures.Verify(directory); err != nil {
+			t.Fatalf("Verify generated fixture index after generation %d: %v", generation, err)
+		}
+		indexBytes, err := os.ReadFile(filepath.Join(directory, "index.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		generatedIndexes = append(generatedIndexes, indexBytes)
+		matches, err := filepath.Glob(filepath.Join(directory, ".index.json.tmp-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) != 0 {
+			t.Fatalf("temporary index artifacts remain after generation %d: %v", generation, matches)
+		}
+
+		after := readFixtureFiles(t, directory)
+		if len(after) != len(before) {
+			t.Fatalf("fixture count changed after generation %d: got %d, want %d", generation, len(after), len(before))
+		}
+		for name, want := range before {
+			if got := after[name]; !bytes.Equal(got, want) {
+				t.Fatalf("fixture %q changed after generation %d: got %q, want %q", name, generation, got, want)
+			}
+		}
+	}
+	if !bytes.Equal(generatedIndexes[0], generatedIndexes[1]) {
+		t.Fatalf("fixture index is not deterministic:\nfirst:  %q\nsecond: %q", generatedIndexes[0], generatedIndexes[1])
 	}
 }
 

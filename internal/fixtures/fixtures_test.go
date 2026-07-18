@@ -128,6 +128,63 @@ func TestBuildIndexRejectsMalformedJSON(t *testing.T) {
 	}
 }
 
+func TestBuildIndexRejectsInvalidUTF8(t *testing.T) {
+	directory := t.TempDir()
+	encoded := []byte{'{', '"', 'v', 'a', 'l', 'u', 'e', '"', ':', '"', 0xff, '"', '}'}
+	writeFixture(t, directory, "invalid-utf8.json", encoded)
+
+	_, err := BuildIndex(directory)
+	if err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("BuildIndex error = %q, want invalid UTF-8 rejection", err)
+	}
+}
+
+func TestBuildIndexRejectsDuplicateObjectMembersAtEveryDepth(t *testing.T) {
+	tests := []struct {
+		name    string
+		encoded []byte
+	}{
+		{name: "root", encoded: []byte(`{"id":1,"id":2}`)},
+		{name: "nested object", encoded: []byte(`{"nested":{"id":1,"id":2}}`)},
+		{name: "object in array", encoded: []byte(`{"items":[{"id":1,"id":2}]}`)},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			writeFixture(t, directory, "duplicate.json", test.encoded)
+
+			_, err := BuildIndex(directory)
+			if err == nil || !strings.Contains(err.Error(), "duplicate object member") {
+				t.Fatalf("BuildIndex error = %q, want duplicate object member rejection", err)
+			}
+		})
+	}
+}
+
+func TestBuildIndexRejectsDuplicateMemberHidingForbiddenTestSecret(t *testing.T) {
+	directory := copyCanonicalFixtures(t)
+	path := filepath.Join(directory, webhookFixtureName)
+	encoded, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded = bytes.Replace(
+		encoded,
+		[]byte("{\n"),
+		[]byte("{\n  \"test_secret\": \"forbidden_hidden_value\",\n"),
+		1,
+	)
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = BuildIndex(directory)
+	if err == nil || !strings.Contains(err.Error(), "duplicate object member") {
+		t.Fatalf("BuildIndex error = %q, want duplicate test_secret rejection", err)
+	}
+}
+
 func TestBuildIndexDoesNotTreatKeySubstringsAsSecrets(t *testing.T) {
 	directory := t.TempDir()
 	writeFixture(t, directory, "safe.json", []byte(`{"authorization_code":"safe","password_policy":"safe"}`))
