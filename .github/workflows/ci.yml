@@ -61,6 +61,13 @@ jobs:
               exit 1
               ;;
           esac
+          case "$output" in
+            *'--- PASS: TestWindowsSecureOpenRejectsFileSymlinkWhenPermitted'*) ;;
+            *)
+              printf '%s\n' 'Windows reparse-point validation test did not report an exact pass' >&2
+              exit 1
+              ;;
+          esac
       - name: Regenerate fixture index
         run: go run ./cmd/sdk-tooling fixtures --directory fixtures
       - name: Check fixture index determinism
