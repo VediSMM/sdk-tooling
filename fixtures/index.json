@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "files": [
+    {
+      "name": "pagination.json",
+      "sha256": "0454d1e898224f673da302db9651fcaa7593bf99a6c5ba16ef1bbfc664b2f368",
+      "bytes": 349
+    },
+    {
+      "name": "problem-rate-limited.json",
+      "sha256": "1ae23081dce52a2a20de1616ca8dddae067742d4b7e1664964f7d803ce91071c",
+      "bytes": 426
+    },
+    {
+      "name": "problem-validation.json",
+      "sha256": "17065c92232410cb8a0bf7099da4245f3157467e56dd102bbd9965c7ce3c2a1a",
+      "bytes": 298
+    },
+    {
+      "name": "webhook-signature.json",
+      "sha256": "56063637327234a3727072ee55d44044c01d38c23c26a5f7001b4267ee1b060b",
+      "bytes": 355
+    }
+  ]
+}

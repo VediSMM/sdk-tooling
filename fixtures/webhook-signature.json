@@ -1,0 +1,8 @@
+{
+  "algorithm": "hmac-sha256",
+  "timestamp": "1784361600",
+  "test_secret": "whsec_test_vedismm_fixture",
+  "body": "{\"event\":\"post.published\",\"id\":\"evt_fixture_01\"}",
+  "signing_input": "1784361600.{\"event\":\"post.published\",\"id\":\"evt_fixture_01\"}",
+  "expected_hex": "a2797dd81ea7a742832102bb7f3ec5f95d1d9b5fa9da1098f3a21ac39fab647d"
+}

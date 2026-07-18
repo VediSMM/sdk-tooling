@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/VediSMM/sdk-tooling/internal/fixtures"
 )
 
 func TestManifestCommandWritesTrailingNewline(t *testing.T) {
@@ -171,7 +173,7 @@ func TestCLIExitClassification(t *testing.T) {
 	}{
 		{name: "no command", args: nil, want: 2},
 		{name: "unknown command", args: []string{"unknown"}, want: 2},
-		{name: "future fixtures command", args: []string{"fixtures", "--directory", directory}, want: 2},
+		{name: "missing fixtures directory", args: []string{"fixtures"}, want: 2},
 		{name: "missing manifest output", args: []string{"manifest", "--contract", invalidContract}, want: 2},
 		{name: "unexpected manifest argument", args: []string{"manifest", "extra"}, want: 2},
 		{name: "invalid contract", args: []string{"manifest", "--contract", invalidContract, "--output", filepath.Join(directory, "output.json")}, want: 1},
@@ -190,6 +192,112 @@ func TestCLIExitClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFixturesCommandWritesIndexWithoutChangingSourceFixtures(t *testing.T) {
+	directory := copyFixtureDirectory(t)
+	before := readFixtureFiles(t, directory)
+	var stdout, stderr bytes.Buffer
+
+	exitCode := run([]string{"fixtures", "--directory", directory}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("fixtures exit code = %d, stderr = %q", exitCode, stderr.String())
+	}
+	if err := fixtures.Verify(directory); err != nil {
+		t.Fatalf("Verify generated fixture index: %v", err)
+	}
+	after := readFixtureFiles(t, directory)
+	if len(after) != len(before) {
+		t.Fatalf("fixture count changed: got %d, want %d", len(after), len(before))
+	}
+	for name, want := range before {
+		if got := after[name]; !bytes.Equal(got, want) {
+			t.Fatalf("fixture %q changed: got %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestFixturesCommandClassifiesValidationFailureAsExitOne(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "unsafe.json"), []byte(`{"password":"unsafe"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+
+	exitCode := run([]string{"fixtures", "--directory", directory}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("fixtures exit code = %d, want validation failure 1; stderr = %q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "password") {
+		t.Fatalf("fixtures stderr = %q, want password validation error", stderr.String())
+	}
+}
+
+func TestFixturesCommandPreservesIndexOnValidationFailure(t *testing.T) {
+	directory := t.TempDir()
+	want := []byte("existing index must survive\n")
+	if err := os.WriteFile(filepath.Join(directory, "index.json"), want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "unsafe.json"), []byte(`{"authorization":"unsafe"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+
+	exitCode := run([]string{"fixtures", "--directory", directory}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("fixtures exit code = %d, want validation failure 1; stderr = %q", exitCode, stderr.String())
+	}
+	got, err := os.ReadFile(filepath.Join(directory, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("existing index changed after validation failure: got %q, want %q", got, want)
+	}
+}
+
+func copyFixtureDirectory(t *testing.T) string {
+	t.Helper()
+	source := filepath.Join("..", "..", "fixtures")
+	destination := t.TempDir()
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() == "index.json" {
+			continue
+		}
+		encoded, err := os.ReadFile(filepath.Join(source, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(destination, entry.Name()), encoded, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return destination
+}
+
+func readFixtureFiles(t *testing.T, directory string) map[string][]byte {
+	t.Helper()
+	result := make(map[string][]byte)
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() == "index.json" || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		encoded, err := os.ReadFile(filepath.Join(directory, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result[entry.Name()] = encoded
+	}
+	return result
 }
 
 func TestVerifyCommandClassifiesDriftAsExitOne(t *testing.T) {

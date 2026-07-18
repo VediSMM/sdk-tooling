@@ -1,0 +1,14 @@
+{
+  "response": {
+    "status": 429,
+    "headers": {"Content-Type": "application/problem+json", "Retry-After": "30", "Request-Id": "req_fixture_rate_limit"},
+    "body": {
+      "type": "https://vedismm.ru/problems/rate-limited",
+      "title": "Too many requests",
+      "status": 429,
+      "code": "rate_limited",
+      "detail": "Retry after the declared delay.",
+      "request_id": "req_fixture_rate_limit"
+    }
+  }
+}

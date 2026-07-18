@@ -1,0 +1,9 @@
+{
+  "type": "https://vedismm.ru/problems/validation-error",
+  "title": "Validation failed",
+  "status": 422,
+  "code": "validation_error",
+  "detail": "The request contains invalid fields.",
+  "errors": {"scheduled_at": ["Timezone offset is required."]},
+  "request_id": "req_fixture_validation"
+}

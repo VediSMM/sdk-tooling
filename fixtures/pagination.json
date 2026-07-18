@@ -1,0 +1,8 @@
+{
+  "data": [
+    {"id": 101, "type": "post", "content": "First fixture post", "version": 1},
+    {"id": 102, "type": "post", "content": "Second fixture post", "version": 3}
+  ],
+  "meta": {"pagination": {"limit": 2, "has_more": true, "next_cursor": "cursor_fixture_next"}},
+  "links": {"next": "/api/v1/posts?cursor=cursor_fixture_next&limit=2"}
+}

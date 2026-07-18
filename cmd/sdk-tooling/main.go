@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/VediSMM/sdk-tooling/internal/fixtures"
 	"github.com/VediSMM/sdk-tooling/internal/manifest"
 	"github.com/VediSMM/sdk-tooling/internal/openapi"
 )
@@ -29,6 +30,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch args[0] {
+	case "fixtures":
+		return runFixtures(args[1:], stdout, stderr)
 	case "manifest":
 		return runManifest(args[1:], stdout, stderr)
 	case "verify":
@@ -38,6 +41,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 		printRootUsage(stderr)
 		return usageFailure
 	}
+}
+
+func runFixtures(args []string, _ io.Writer, stderr io.Writer) int {
+	flags := flag.NewFlagSet("fixtures", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	directory := flags.String("directory", "", "path to the fixture directory")
+	if err := flags.Parse(args); err != nil {
+		return usageFailure
+	}
+	if *directory == "" || flags.NArg() != 0 {
+		printFixturesUsage(stderr)
+		return usageFailure
+	}
+
+	index, err := fixtures.BuildIndex(*directory)
+	if err != nil {
+		fmt.Fprintf(stderr, "build fixture index: %v\n", err)
+		return validationFailure
+	}
+	encoded, err := fixtures.Marshal(index)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return validationFailure
+	}
+	if err := writeAtomic(filepath.Join(*directory, "index.json"), encoded); err != nil {
+		fmt.Fprintf(stderr, "write fixture index: %v\n", err)
+		return validationFailure
+	}
+	if err := fixtures.Verify(*directory); err != nil {
+		fmt.Fprintf(stderr, "verify fixture index: %v\n", err)
+		return validationFailure
+	}
+
+	return 0
 }
 
 func runManifest(args []string, _ io.Writer, stderr io.Writer) int {
@@ -174,7 +211,11 @@ func writeAtomicWithRename(path string, data []byte, rename func(string, string)
 }
 
 func printRootUsage(output io.Writer) {
-	fmt.Fprintln(output, "usage: sdk-tooling <manifest|verify> [options]")
+	fmt.Fprintln(output, "usage: sdk-tooling <fixtures|manifest|verify> [options]")
+}
+
+func printFixturesUsage(output io.Writer) {
+	fmt.Fprintln(output, "usage: sdk-tooling fixtures --directory FIXTURE_DIRECTORY")
 }
 
 func printManifestUsage(output io.Writer) {
