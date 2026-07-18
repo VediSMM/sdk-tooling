@@ -1,0 +1,6 @@
+.DS_Store
+/sdk-tooling
+/sdk-tooling.exe
+/coverage.out
+/coverage.html
+/*.coverprofile

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-tooling-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Quality (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.25.5'
+          cache: true
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd internal)"
+      - name: Run go vet
+        run: go vet ./...
+      - name: Run race-enabled tests
+        run: go test ./... -race -count=1
+      - name: Require the Windows reparse-point test to run
+        if: runner.os == 'Windows'
+        run: |
+          output="$(go test ./internal/fixtures -run '^TestWindowsSecureOpenRejectsFileSymlinkWhenPermitted$' -count=1 -v 2>&1)" || {
+            status=$?
+            printf '%s\n' "$output"
+            exit "$status"
+          }
+          printf '%s\n' "$output"
+          case "$output" in
+            *'--- SKIP'*)
+              printf '%s\n' 'Windows reparse-point validation test was skipped' >&2
+              exit 1
+              ;;
+          esac
+      - name: Regenerate fixture index
+        run: go run ./cmd/sdk-tooling fixtures --directory fixtures
+      - name: Check fixture index determinism
+        run: git diff --exit-code -- fixtures/index.json
+      - name: Check whitespace errors
+        run: git diff --check
