@@ -70,7 +70,7 @@ func buildIndex(directory *secureDirectory) (Index, error) {
 			file.Close()
 			return Index{}, fmt.Errorf("fixture %q must be a regular file", name)
 		}
-		if name == "index.json" || filepath.Ext(name) != ".json" {
+		if name == indexFileName || filepath.Ext(name) != ".json" {
 			file.Close()
 			continue
 		}
@@ -126,7 +126,7 @@ func Verify(directory string) error {
 		return err
 	}
 
-	actualBytes, _, err := secure.readFile("index.json")
+	actualBytes, _, err := secure.readFile(indexFileName)
 	if err != nil {
 		return fmt.Errorf("read fixture index: %w", err)
 	}

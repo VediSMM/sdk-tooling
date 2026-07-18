@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,9 @@ func TestSecureDirectoryRejectsSymlink(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "target.json")
 	writeFixture(t, filepath.Dir(target), filepath.Base(target), []byte("{}\n"))
 	if err := os.Symlink(target, filepath.Join(directoryPath, "linked.json")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("Windows symlink creation is not permitted in this environment: %v", err)
+		}
 		t.Fatal(err)
 	}
 
@@ -65,6 +69,9 @@ func TestOpenSecureDirectoryRejectsSymlink(t *testing.T) {
 	target := t.TempDir()
 	linkedPath := filepath.Join(t.TempDir(), "linked-directory")
 	if err := os.Symlink(target, linkedPath); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("Windows symlink creation is not permitted in this environment: %v", err)
+		}
 		t.Fatal(err)
 	}
 

@@ -55,22 +55,8 @@ func runFixtures(args []string, _ io.Writer, stderr io.Writer) int {
 		return usageFailure
 	}
 
-	index, err := fixtures.BuildIndex(*directory)
-	if err != nil {
-		fmt.Fprintf(stderr, "build fixture index: %v\n", err)
-		return validationFailure
-	}
-	encoded, err := fixtures.Marshal(index)
-	if err != nil {
-		fmt.Fprintf(stderr, "%v\n", err)
-		return validationFailure
-	}
-	if err := writeAtomic(filepath.Join(*directory, "index.json"), encoded); err != nil {
-		fmt.Fprintf(stderr, "write fixture index: %v\n", err)
-		return validationFailure
-	}
-	if err := fixtures.Verify(*directory); err != nil {
-		fmt.Fprintf(stderr, "verify fixture index: %v\n", err)
+	if err := fixtures.Regenerate(*directory); err != nil {
+		fmt.Fprintf(stderr, "regenerate fixture index: %v\n", err)
 		return validationFailure
 	}
 
