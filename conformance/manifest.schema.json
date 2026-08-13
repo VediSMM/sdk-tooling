@@ -34,7 +34,7 @@
         "capabilities": {
           "type": "array",
           "uniqueItems": true,
-          "items": {"enum": ["authenticated", "idempotency_key", "optimistic_concurrency", "cursor_pagination", "multipart_upload", "binary_response", "async_job"]}
+          "items": {"enum": ["authenticated", "etag_response", "idempotency_key", "optimistic_concurrency", "cursor_pagination", "multipart_upload", "binary_response", "async_job", "service_unavailable"]}
         }
       }
     }

@@ -2,8 +2,11 @@ package openapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -37,6 +40,89 @@ func TestLoadRejectsUnsupportedOpenAPIVersion(t *testing.T) {
 
 	if _, _, err := Load(path); err == nil {
 		t.Fatal("Load accepted an unsupported OpenAPI version")
+	}
+}
+
+func TestLoadPreservesNestedComponentSchemas(t *testing.T) {
+	document, _, err := Load("../../testdata/minimal-openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tracking := document.Components.Schemas["TrackingSettings"]
+	properties, ok := tracking["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("TrackingSettings properties = %#v", tracking["properties"])
+	}
+	shortenLinks, ok := properties["shorten_links"].(map[string]any)
+	if !ok || shortenLinks["type"] != "boolean" || shortenLinks["default"] != false {
+		t.Fatalf("TrackingSettings.shorten_links = %#v", properties["shorten_links"])
+	}
+	addSource, ok := properties["add_source"].(map[string]any)
+	if !ok || addSource["type"] != "boolean" || addSource["default"] != false {
+		t.Fatalf("TrackingSettings.add_source = %#v", properties["add_source"])
+	}
+
+	postCreate := document.Components.Schemas["PostCreateRequest"]
+	postProperties, ok := postCreate["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("PostCreateRequest properties = %#v", postCreate["properties"])
+	}
+	options, ok := postProperties["options"].(map[string]any)
+	if !ok {
+		t.Fatalf("PostCreateRequest.options = %#v", postProperties["options"])
+	}
+	optionsProperties, ok := options["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("PostCreateRequest.options.properties = %#v", options["properties"])
+	}
+	trackingReference, ok := optionsProperties["tracking"].(map[string]any)
+	if !ok || trackingReference["$ref"] != "#/components/schemas/TrackingSettings" {
+		t.Fatalf("PostCreateRequest.options.tracking = %#v", optionsProperties["tracking"])
+	}
+}
+
+func TestOperationAcceptsKnownExactScopeGrammar(t *testing.T) {
+	var operation Operation
+	err := json.Unmarshal([]byte(`{
+		"tags":["Tracking links"],
+		"operationId":"scoped",
+		"x-required-scopes":["tracking:write","tracking:read","posts:publish","future_resource:read"]
+	}`), &operation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"tracking:write", "tracking:read", "posts:publish", "future_resource:read"}
+	if !reflect.DeepEqual(operation.RequiredScopes, want) {
+		t.Fatalf("required scopes = %v, want %v", operation.RequiredScopes, want)
+	}
+}
+
+func TestOperationRejectsMalformedOrUnknownScopeArrays(t *testing.T) {
+	tests := map[string]string{
+		"null":              `null`,
+		"object":            `{"tracking:read":true}`,
+		"string":            `"tracking:read"`,
+		"empty":             `[]`,
+		"non-string member": `["tracking:read",42]`,
+		"unknown action":    `["tracking:delete"]`,
+		"uppercase":         `["Tracking:read"]`,
+		"whitespace":        `[" tracking:read"]`,
+		"duplicate":         `["tracking:read","tracking:read"]`,
+	}
+
+	for name, scopes := range tests {
+		t.Run(name, func(t *testing.T) {
+			var operation Operation
+			raw := `{"tags":["test"],"operationId":"invalid","x-required-scopes":` + scopes + `}`
+			err := json.Unmarshal([]byte(raw), &operation)
+			if err == nil {
+				t.Fatalf("Operation accepted x-required-scopes %s", scopes)
+			}
+			if !strings.Contains(err.Error(), "x-required-scopes") {
+				t.Fatalf("Operation error = %q, want x-required-scopes diagnostic", err)
+			}
+		})
 	}
 }
 

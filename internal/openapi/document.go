@@ -1,13 +1,17 @@
 package openapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 )
 
 const parameterReferencePrefix = "#/components/parameters/"
+
+var scopePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*:(?:read|write|publish)$`)
 
 type Document struct {
 	OpenAPI    string                                `json:"openapi"`
@@ -22,7 +26,10 @@ type Info struct {
 
 type Components struct {
 	Parameters map[string]Parameter `json:"parameters"`
+	Schemas    map[string]Schema    `json:"schemas"`
 }
+
+type Schema map[string]any
 
 type Parameter struct {
 	Ref      string `json:"$ref,omitempty"`
@@ -41,18 +48,63 @@ type RequestBody struct {
 }
 
 type Response struct {
-	Ref     string               `json:"$ref,omitempty"`
-	Content map[string]MediaType `json:"content,omitempty"`
+	Ref     string                     `json:"$ref,omitempty"`
+	Headers map[string]json.RawMessage `json:"headers,omitempty"`
+	Content map[string]MediaType       `json:"content,omitempty"`
 }
 
 type Operation struct {
 	Tags           []string              `json:"tags"`
 	OperationID    string                `json:"operationId"`
 	Security       []map[string][]string `json:"security"`
-	RequiredScopes []string              `json:"x-required-scopes"`
+	RequiredScopes []string              `json:"x-required-scopes,omitempty"`
 	Parameters     []Parameter           `json:"parameters"`
 	RequestBody    *RequestBody          `json:"requestBody,omitempty"`
 	Responses      map[string]Response   `json:"responses"`
+}
+
+func (o *Operation) UnmarshalJSON(data []byte) error {
+	type operation Operation
+
+	var decoded operation
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	rawScopes, present := fields["x-required-scopes"]
+	if !present {
+		*o = Operation(decoded)
+		return nil
+	}
+	if bytes.Equal(bytes.TrimSpace(rawScopes), []byte("null")) {
+		return fmt.Errorf("x-required-scopes must be a non-empty array of exact scopes")
+	}
+
+	var scopes []string
+	if err := json.Unmarshal(rawScopes, &scopes); err != nil {
+		return fmt.Errorf("x-required-scopes must be a non-empty string array: %w", err)
+	}
+	if len(scopes) == 0 {
+		return fmt.Errorf("x-required-scopes must be a non-empty array")
+	}
+	seen := make(map[string]struct{}, len(scopes))
+	for _, scope := range scopes {
+		if !scopePattern.MatchString(scope) {
+			return fmt.Errorf("x-required-scopes contains unknown or malformed scope %q", scope)
+		}
+		if _, duplicate := seen[scope]; duplicate {
+			return fmt.Errorf("x-required-scopes contains duplicate scope %q", scope)
+		}
+		seen[scope] = struct{}{}
+	}
+
+	decoded.RequiredScopes = scopes
+	*o = Operation(decoded)
+	return nil
 }
 
 func Load(path string) (Document, []byte, error) {

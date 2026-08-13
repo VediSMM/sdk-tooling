@@ -139,11 +139,31 @@ func operationCapabilities(document openapi.Document, operation openapi.Operatio
 	if hasBinaryResponse(operation.Responses) {
 		capabilities = append(capabilities, "binary_response")
 	}
+	if hasSuccessfulResponseHeader(operation.Responses, "ETag") {
+		capabilities = append(capabilities, "etag_response")
+	}
 	if _, ok := operation.Responses["202"]; ok {
 		capabilities = append(capabilities, "async_job")
 	}
+	if _, ok := operation.Responses["503"]; ok {
+		capabilities = append(capabilities, "service_unavailable")
+	}
 
 	return sortedUnique(capabilities), nil
+}
+
+func hasSuccessfulResponseHeader(responses map[string]openapi.Response, name string) bool {
+	for status, response := range responses {
+		if !is2xxStatus(status) {
+			continue
+		}
+		for header := range response.Headers {
+			if strings.EqualFold(header, name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasBearerAuthentication(security []map[string][]string) bool {

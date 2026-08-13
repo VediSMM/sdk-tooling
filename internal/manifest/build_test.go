@@ -28,20 +28,106 @@ func TestBuildSortsOperationsAndExtractsProtocolMetadata(t *testing.T) {
 	if got.ContractVersion != "1.0.0" {
 		t.Fatalf("contract version = %q", got.ContractVersion)
 	}
-	if got.OperationCount != 2 {
+	if got.OperationCount != 7 {
 		t.Fatalf("operation count = %d", got.OperationCount)
 	}
-	if got.Operations[0].OperationID != "createPostDraft" {
-		t.Fatalf("first operation = %q", got.Operations[0].OperationID)
+	operationIDs := make([]string, 0, len(got.Operations))
+	for _, operation := range got.Operations {
+		operationIDs = append(operationIDs, operation.OperationID)
 	}
-	if got.Operations[1].OperationID != "ping" {
-		t.Fatalf("second operation = %q", got.Operations[1].OperationID)
+	wantOperationIDs := []string{
+		"createPostDraft",
+		"createTrackingLink",
+		"disableTrackingLink",
+		"getTrackingLink",
+		"listTrackingAnalyticsLinks",
+		"listTrackingLinks",
+		"ping",
+	}
+	if !slices.Equal(operationIDs, wantOperationIDs) {
+		t.Fatalf("operation IDs = %v, want %v", operationIDs, wantOperationIDs)
 	}
 	if !slices.Contains(got.Operations[0].Capabilities, "idempotency_key") {
 		t.Fatal("missing idempotency capability")
 	}
 	if !slices.Equal(got.Operations[0].Scopes, []string{"posts:write"}) {
 		t.Fatalf("scopes = %v", got.Operations[0].Scopes)
+	}
+}
+
+func TestBuildClassifiesTrackingTagsScopesAndCapabilitiesFromContractSignals(t *testing.T) {
+	document, raw, err := openapi.Load("../../testdata/minimal-openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Build(document, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := make(map[string]Operation, len(got.Operations))
+	for _, operation := range got.Operations {
+		operations[operation.OperationID] = operation
+	}
+
+	assertOperationMetadata(t, operations["listTrackingLinks"], "Tracking links", []string{"tracking:read"}, []string{
+		"authenticated",
+		"cursor_pagination",
+		"service_unavailable",
+	})
+	assertOperationMetadata(t, operations["createTrackingLink"], "Tracking links", []string{"tracking:write"}, []string{
+		"authenticated",
+		"etag_response",
+		"idempotency_key",
+		"service_unavailable",
+	})
+	assertOperationMetadata(t, operations["getTrackingLink"], "Tracking links", []string{"tracking:read"}, []string{
+		"authenticated",
+		"etag_response",
+		"service_unavailable",
+	})
+	assertOperationMetadata(t, operations["disableTrackingLink"], "Tracking links", []string{"tracking:write"}, []string{
+		"authenticated",
+		"etag_response",
+		"optimistic_concurrency",
+		"service_unavailable",
+	})
+	assertOperationMetadata(t, operations["listTrackingAnalyticsLinks"], "Tracking analytics", []string{"tracking:read"}, []string{
+		"authenticated",
+		"cursor_pagination",
+		"service_unavailable",
+	})
+}
+
+func TestBuildRejectsMalformedScopeExtension(t *testing.T) {
+	document := validDocument(map[string]map[string]json.RawMessage{
+		"/invalid": {
+			"get": json.RawMessage(`{
+				"tags":["test"],
+				"operationId":"invalidScope",
+				"x-required-scopes":["test:delete"]
+			}`),
+		},
+	})
+
+	if _, err := Build(document, nil); err == nil || !strings.Contains(err.Error(), "x-required-scopes") {
+		t.Fatalf("Build error = %v, want x-required-scopes rejection", err)
+	}
+}
+
+func assertOperationMetadata(t *testing.T, got Operation, tag string, scopes, capabilities []string) {
+	t.Helper()
+	if got.OperationID == "" {
+		t.Fatal("operation is missing from manifest")
+	}
+	if got.Tag != tag {
+		t.Fatalf("operation %q tag = %q, want %q", got.OperationID, got.Tag, tag)
+	}
+	if !slices.Equal(got.Scopes, scopes) {
+		t.Fatalf("operation %q scopes = %v, want %v", got.OperationID, got.Scopes, scopes)
+	}
+	if !slices.Equal(got.Capabilities, capabilities) {
+		t.Fatalf("operation %q capabilities = %v, want %v", got.OperationID, got.Capabilities, capabilities)
 	}
 }
 
@@ -135,7 +221,7 @@ func TestBuildNormalizesOperationMetadata(t *testing.T) {
 	operation := openapi.Operation{
 		OperationID:    "normalize",
 		Tags:           []string{"test"},
-		RequiredScopes: []string{"posts:write", "posts:read", "posts:write"},
+		RequiredScopes: []string{"posts:write", "posts:read"},
 		RequestBody: &openapi.RequestBody{Content: map[string]openapi.MediaType{
 			"multipart/form-data": {},
 			"application/json":    {},
@@ -183,9 +269,12 @@ func TestBuildDetectsAllCapabilitiesWithoutDuplicates(t *testing.T) {
 			"multipart/form-data": {},
 		}},
 		Responses: map[string]openapi.Response{
-			"202": {Content: map[string]openapi.MediaType{
-				"application/octet-stream": {Schema: map[string]any{"type": "string", "format": "binary"}},
-			}},
+			"202": {
+				Headers: map[string]json.RawMessage{"ETag": json.RawMessage(`{"schema":{"type":"string"}}`)},
+				Content: map[string]openapi.MediaType{
+					"application/octet-stream": {Schema: map[string]any{"type": "string", "format": "binary"}},
+				}},
+			"503": {},
 		},
 	}
 	document := validDocument(map[string]map[string]json.RawMessage{
@@ -204,12 +293,37 @@ func TestBuildDetectsAllCapabilitiesWithoutDuplicates(t *testing.T) {
 		"authenticated",
 		"binary_response",
 		"cursor_pagination",
+		"etag_response",
 		"idempotency_key",
 		"multipart_upload",
 		"optimistic_concurrency",
+		"service_unavailable",
 	}
 	if !slices.Equal(got.Operations[0].Capabilities, want) {
 		t.Fatalf("capabilities = %v, want %v", got.Operations[0].Capabilities, want)
+	}
+}
+
+func TestBuildDoesNotTreatErrorResponseETagAsResourceCapability(t *testing.T) {
+	operation := openapi.Operation{
+		OperationID: "preconditionError",
+		Tags:        []string{"test"},
+		Responses: map[string]openapi.Response{
+			"412": {
+				Headers: map[string]json.RawMessage{"ETag": json.RawMessage(`{"schema":{"type":"string"}}`)},
+			},
+		},
+	}
+	document := validDocument(map[string]map[string]json.RawMessage{
+		"/precondition-error": {"get": rawOperation(t, operation)},
+	})
+
+	got, err := Build(document, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(got.Operations[0].Capabilities, "etag_response") {
+		t.Fatalf("capabilities = %v, must not infer etag_response from a 412 response", got.Operations[0].Capabilities)
 	}
 }
 

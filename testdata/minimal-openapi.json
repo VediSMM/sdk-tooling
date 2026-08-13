@@ -47,6 +47,89 @@
           }
         }
       }
+    },
+    "/tracking-links": {
+      "get": {
+        "tags": ["Tracking links"],
+        "operationId": "listTrackingLinks",
+        "security": [{"bearerAuth": []}],
+        "x-required-scopes": ["tracking:read"],
+        "parameters": [
+          {"$ref": "#/components/parameters/CursorQuery"}
+        ],
+        "responses": {
+          "200": {"description": "Tracking link page"},
+          "503": {"description": "Feature unavailable"}
+        }
+      },
+      "post": {
+        "tags": ["Tracking links"],
+        "operationId": "createTrackingLink",
+        "security": [{"bearerAuth": []}],
+        "x-required-scopes": ["tracking:write"],
+        "parameters": [
+          {"$ref": "#/components/parameters/IdempotencyKey"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Tracking link created",
+            "headers": {"ETag": {"schema": {"type": "string"}}}
+          },
+          "503": {"description": "Feature unavailable"}
+        }
+      }
+    },
+    "/tracking-links/{id}": {
+      "get": {
+        "tags": ["Tracking links"],
+        "operationId": "getTrackingLink",
+        "security": [{"bearerAuth": []}],
+        "x-required-scopes": ["tracking:read"],
+        "responses": {
+          "200": {
+            "description": "Tracking link",
+            "headers": {"etag": {"schema": {"type": "string"}}}
+          },
+          "503": {"description": "Feature unavailable"}
+        }
+      }
+    },
+    "/tracking-links/{id}/disable": {
+      "post": {
+        "tags": ["Tracking links"],
+        "operationId": "disableTrackingLink",
+        "security": [{"bearerAuth": []}],
+        "x-required-scopes": ["tracking:write"],
+        "parameters": [
+          {"$ref": "#/components/parameters/IfMatch"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Tracking link disabled",
+            "headers": {"ETag": {"schema": {"type": "string"}}}
+          },
+          "503": {"description": "Feature unavailable"}
+        }
+      }
+    },
+    "/tracking-analytics/links": {
+      "get": {
+        "tags": ["Tracking analytics"],
+        "operationId": "listTrackingAnalyticsLinks",
+        "security": [{"bearerAuth": []}],
+        "x-required-scopes": ["tracking:read"],
+        "parameters": [
+          {"$ref": "#/components/parameters/CursorQuery"}
+        ],
+        "responses": {
+          "200": {"description": "Tracking analytics page"},
+          "503": {"description": "Feature unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -55,6 +138,38 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": true
+      },
+      "CursorQuery": {
+        "name": "cursor",
+        "in": "query",
+        "required": false
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true
+      }
+    },
+    "schemas": {
+      "TrackingSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["shorten_links", "add_source"],
+        "properties": {
+          "shorten_links": {"type": "boolean", "default": false},
+          "add_source": {"type": "boolean", "default": false}
+        }
+      },
+      "PostCreateRequest": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "object",
+            "properties": {
+              "tracking": {"$ref": "#/components/schemas/TrackingSettings"}
+            }
+          }
+        }
       }
     }
   }

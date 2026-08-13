@@ -41,6 +41,12 @@ go test ./... -race
 
 The three CLI commands are silent on success; `go test` prints its normal package results. A validation or drift failure returns a non-zero exit code and writes a diagnostic to standard error.
 
+## Manifest metadata
+
+Operation tags are preserved exactly so SDK generators can assign `Tracking links` and `Tracking analytics` to their corresponding service surfaces without relying on operation names. `x-required-scopes` must be a non-empty array of unique exact scopes in the `<resource>:read`, `<resource>:write`, or `<resource>:publish` grammar; manifest scopes are sorted deterministically.
+
+Capabilities are derived from protocol signals in the contract. In addition to authentication, multipart, binary, and asynchronous-operation metadata, the manifest records cursor parameters, `Idempotency-Key`, `If-Match`, successful `ETag` response headers, and declared `503` responses as `cursor_pagination`, `idempotency_key`, `optimistic_concurrency`, `etag_response`, and `service_unavailable`. Component schemas remain available to parser consumers with nested objects and `$ref` values intact, including `TrackingSettings` under post options.
+
 ## Repository contents
 
 - `cmd/sdk-tooling` — the `manifest`, `verify`, and `fixtures` CLI commands.
