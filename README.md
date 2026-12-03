@@ -47,6 +47,8 @@ Operation tags are preserved exactly so SDK generators can assign `Tracking link
 
 Capabilities are derived from protocol signals in the contract. In addition to authentication, multipart, binary, and asynchronous-operation metadata, the manifest records cursor parameters, `Idempotency-Key`, `If-Match`, successful `ETag` response headers, and declared `503` responses as `cursor_pagination`, `idempotency_key`, `optimistic_concurrency`, `etag_response`, and `service_unavailable`. Component schemas remain available to parser consumers with nested objects and `$ref` values intact, including `TrackingSettings` under post options.
 
+Clients that receive the inactive_account problem should show the connected-account action and refresh calendar readiness after the owner reconnects. A transient provider_unavailable error calls for checking again later. Recover only copies with a confirmed skipped status. The versioned API contract defines CSV preview and commit, current scopes, and idempotency requirements.
+
 ## Repository contents
 
 - `cmd/sdk-tooling` — the `manifest`, `verify`, and `fixtures` CLI commands.

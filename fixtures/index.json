@@ -7,6 +7,11 @@
       "bytes": 349
     },
     {
+      "name": "problem-inactive-account.json",
+      "sha256": "493ff6979c7f67f2cd6a411af3ae89b99463a23022a604e87641a752ed6de0b9",
+      "bytes": 263
+    },
+    {
       "name": "problem-rate-limited.json",
       "sha256": "1ae23081dce52a2a20de1616ca8dddae067742d4b7e1664964f7d803ce91071c",
       "bytes": 426

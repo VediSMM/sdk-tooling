@@ -1,0 +1,8 @@
+{
+  "type": "https://vedismm.ru/problems/inactive-account",
+  "title": "Connected account unavailable",
+  "status": 422,
+  "code": "inactive_account",
+  "detail": "Restore the selected social account connection.",
+  "request_id": "req_fixture_inactive_account"
+}
